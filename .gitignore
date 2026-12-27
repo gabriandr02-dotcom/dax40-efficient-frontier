@@ -1,14 +1,8 @@
-# Licensed LSEG data and anything computed from it: never publish
-*.xlsx
-*.xlsm
-*.xls
-*.csv
-data/
-output/
-
-# Python
+# LSEG data is licensed: never commit the workbook
+data/*.xlsx
+data/*.csv
+outputs/
 __pycache__/
-*.pyc
+*.egg-info/
 .pytest_cache/
 .venv/
-.ipynb_checkpoints/

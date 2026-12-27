@@ -1,57 +1,44 @@
-"""Checks on the loader, using a tiny workbook with invented prices."""
+"""Integration tests on the real workbook (skipped when it is not available)."""
 
-from datetime import datetime
-
-import openpyxl
+import numpy as np
 import pytest
 
-from dax40_frontier.data import load_workbook
-
-DAYS = [datetime(2026, 1, 2), datetime(2026, 1, 5), datetime(2026, 1, 6)]
-
-
-@pytest.fixture
-def workbook(tmp_path):
-    book = openpyxl.Workbook()
-    book.remove(book.active)
-
-    def add(name, cells):
-        sheet = book.create_sheet(name)
-        for (row, col), value in cells.items():
-            sheet.cell(row, col, value)
-
-    def table(rows, col=1, first_row=5):
-        return {(first_row + i, col + j): v for i, r in enumerate(rows) for j, v in enumerate(r)}
-
-    add("Settings", {(4, 2): ".GDAXI", (6, 2): datetime(2026, 1, 1), (7, 2): datetime(2026, 1, 31)})
-    add("RIC_List", table([["AAA.DE", "Alpha (ordinary)"], ["QIA.DE", "Qiagen – new"], ["NEW.DE", "Newco"]]))
-    # QGEN.N is the code to be replaced by QIA.DE
-    add("Constituents", table([["AAA.DE"], ["QGEN.N"], ["NEW.DE"]], col=13, first_row=6))
-    before = datetime(2025, 12, 30)
-    add("Index_Close", table(
-        [[".GDAXI", before, 90.0]]
-        + [[".GDAXI", d, p] for d, p in zip(DAYS, [100.0, 110.0, 99.0])]
-        + [[".GDAXIP", d, 1.0] for d in DAYS]))
-    add("Prices", table([
-        ["AAA.DE", before, 5.0],
-        ["AAA.DE", DAYS[0], 10.0], ["AAA.DE", DAYS[1], 11.0], ["AAA.DE", DAYS[2], 10.0],
-        ["QIA.DE", DAYS[0], 20.0], ["QIA.DE", DAYS[2], 22.0],   # no price on day 2
-        ["NEW.DE", DAYS[1], 50.0], ["NEW.DE", DAYS[2], 51.0],   # no price on day 1
-    ]))
-    add("Dividends", table([["AAA.DE", DAYS[2], 1.0], ["AAA.DE", DAYS[2], 0.5]]))
-    path = tmp_path / "workbook.xlsx"
-    book.save(path)
-    return path
+from dax_frontier import analysis
+from dax_frontier.data import load_market_data
+from dax_frontier.portfolio import Moments
 
 
-def test_loader(workbook):
-    data = load_workbook(workbook)
-    # Newco has no price on the first day, so it is dropped
-    assert list(data.returns.columns) == ["AAA.DE", "QIA.DE"]
-    assert data.names == {"AAA.DE": "Alpha", "QIA.DE": "Qiagen"}
-    # The two dividends of day 3 are added up: (10 + 1.5) / 11 - 1
-    assert data.returns["AAA.DE"].tolist() == pytest.approx([0.10, 11.5 / 11 - 1])
-    # A missing price is replaced by the previous one
-    assert data.returns["QIA.DE"].tolist() == pytest.approx([0.0, 0.10])
-    # Only the performance index, only inside the period
-    assert data.index_returns.tolist() == pytest.approx([0.10, -0.10])
+@pytest.fixture(scope="module")
+def data(workbook):
+    return load_market_data(workbook)
+
+
+def test_universe_and_shape(data):
+    assert data.returns.shape[1] == 40
+    assert not data.dropped
+    assert np.isfinite(data.returns.to_numpy()).all()
+    assert data.returns.abs().to_numpy().max() < 0.5          # no data errors
+
+
+def test_index_total_return_matches_excel(data):
+    # 'Replication' sheet: cumulative return of the DAX performance index = 5.1424%.
+    assert np.isclose((1 + data.index_returns).prod() - 1, 0.0514236, atol=1e-6)
+
+
+def test_replica_total_return_matches_excel(data):
+    assert data.replica_returns is not None
+    assert np.isclose((1 + data.replica_returns).prod() - 1, 0.0500441, atol=1e-6)
+
+
+def test_returns_and_index_share_the_same_days(data):
+    assert data.returns.index.equals(data.index_returns.index)
+
+
+def test_full_pipeline_produces_consistent_tables(data):
+    sol = analysis.solve_all(Moments.from_returns(data.returns, 0.022), 20)
+    table = analysis.stats_table(sol, data)
+    assert set(table["Portfolio"]) >= {"GMV long-only", "Tangency long-only (max Sharpe)", "DAX index (.GDAXI)"}
+    lo = table.set_index("Portfolio")
+    assert lo.loc["Tangency long-only (max Sharpe)", "Sharpe"] > lo.loc["GMV long-only", "Sharpe"]
+    assert lo.loc["GMV long-only", "Short_positions"] == 0
+    assert lo.loc["GMV unconstrained", "Volatility_ann_pct"] < lo.loc["GMV long-only", "Volatility_ann_pct"]

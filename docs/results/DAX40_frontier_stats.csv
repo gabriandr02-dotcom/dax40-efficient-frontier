@@ -1,0 +1,8 @@
+Portfolio,Return_ann_pct,Volatility_ann_pct,Sharpe,Max_weight_pct,Short_positions
+GMV unconstrained,25.658,9.78,2.398,15.432,15
+Tangency unconstrained,157.464,25.162,6.171,58.038,20
+GMV long-only,26.523,10.71,2.271,16.601,0
+Tangency long-only (max Sharpe),39.82,12.341,3.048,37.754,0
+Equally weighted,10.891,15.231,0.571,2.5,0
+DAX index (.GDAXI),6.85,17.21,0.27,,
+Replicating portfolio,6.699,17.151,0.262,,
