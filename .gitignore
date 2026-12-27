@@ -1,0 +1,14 @@
+# Licensed LSEG data and anything computed from it: never publish
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+data/
+output/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.ipynb_checkpoints/
